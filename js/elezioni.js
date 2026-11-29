@@ -213,6 +213,14 @@ function elCalcolaSeggi(partiti, voti, coalizioni, assegnazioni, legge, totale) 
 function elValidaPartiti(partiti) {
   if (partiti.length < EL_MIN_PARTITI) return `Servono almeno ${EL_MIN_PARTITI} partiti.`;
   if (partiti.length > EL_MAX_PARTITI) return `Al massimo ${EL_MAX_PARTITI} partiti.`;
+  const visti = new Set();
+  for (const p of partiti) {
+    const nome = (p && typeof p.nome === 'string') ? p.nome.trim() : '';
+    if (!nome) return 'Ogni partito deve avere un nome.';
+    if (visti.has(nome.toLowerCase())) return `Il nome «${nome}» è usato da due partiti.`;
+    visti.add(nome.toLowerCase());
+    if (!EL_AREE.includes(p.ideologia)) return `Il partito «${nome}» non ha un orientamento valido.`;
+  }
   const mancanti = EL_AREE.filter(a => !partiti.some(p => p.ideologia === a));
   if (mancanti.length) {
     return 'Manca almeno un partito di: ' + mancanti.map(a => EL_NOME_AREA[a].toLowerCase()).join(', ') + '.';
@@ -273,9 +281,29 @@ let elStato = elStatoIniziale();
 function elCaricaStato() {
   try {
     const s = JSON.parse(localStorage.getItem(EL_CHIAVE_STATO));
-    if (!s || !Array.isArray(s.partiti)) return null;
+    if (!s || typeof s !== 'object' || !Array.isArray(s.partiti)) return null;
     const base = elStatoIniziale();
-    return Object.assign(base, s, { legge: Object.assign(base.legge, s.legge || {}) });
+    const stato = Object.assign(base, s, { legge: Object.assign(base.legge, s.legge || {}) });
+    // salvataggio proveniente dal browser: tengo solo partiti ben formati e senza doppioni
+    const visti = new Set();
+    stato.partiti = s.partiti.filter(p => {
+      if (!p || typeof p.nome !== 'string' || !p.nome.trim() || !EL_AREE.includes(p.ideologia)) return false;
+      const k = p.nome.trim().toLowerCase();
+      if (visti.has(k)) return false;
+      visti.add(k);
+      return true;
+    }).slice(0, EL_MAX_PARTITI)
+      .map(p => ({ nome: p.nome.trim(), colore: /^#[0-9a-f]{6}$/i.test(p.colore) ? p.colore : '#888888', ideologia: p.ideologia }));
+    const passo = parseInt(stato.passo, 10);
+    stato.passo = Number.isFinite(passo) ? Math.min(5, Math.max(1, passo)) : 1;
+    // i consensi devono esistere (numeri validi) per ogni partito, altrimenti si torna al passo dei consensi
+    const votiOk = stato.voti && typeof stato.voti === 'object' &&
+      stato.partiti.every(p => Number.isFinite(stato.voti[p.nome]) && stato.voti[p.nome] >= 0);
+    if (!votiOk) { stato.voti = null; stato.scrutinio = false; if (stato.passo > 2) stato.passo = 2; }
+    if (stato.passo === 2 && stato.partiti.length === 0) stato.passo = 1;
+    if (!Array.isArray(stato.coalizioni)) stato.coalizioni = [];
+    if (!stato.assegnazioni || typeof stato.assegnazioni !== 'object') stato.assegnazioni = {};
+    return stato;
   } catch (e) {
     return null;
   }
@@ -795,7 +823,7 @@ function elTrasferisci(ris) {
   const primi = ris.entita[0];
 
   // i seggi diventano percentuali (seggi / 4: divisione esatta, quindi somma sempre 100)
-  partiti = ordine.map(p => ({
+  partiti = ordine.filter(p => ris.seggi[p.nome] > 0).map(p => ({
     nome: p.nome,
     colore: p.colore,
     ideologia: p.ideologia,

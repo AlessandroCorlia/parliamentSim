@@ -1,57 +1,155 @@
-//DICHIARAZIONE VARIABILI
+/* =========================================================
+ * SIMULATORE DI PARLAMENTO - script principale
+ *
+ * INDICE
+ *   1. Configurazione e costanti
+ *   2. Utility (storage sicuro, validazione, DOM, errori)
+ *   3. Stato dell'applicazione
+ *   4. Elementi HTML
+ *   5. Schermata iniziale e pausa
+ *   6. Partiti, seggi ed emiciclo
+ *   7. Maggioranza, presidente, governo
+ *   8. Leggi e archivio
+ *   9. Finestre modali
+ *  10. Motore di voto
+ *  11. Avvio
+ *
+ * Debug: aggiungi ?debug=1 all'indirizzo (o scrivi localStorage.debug = 1)
+ * per vedere i log dettagliati; in console usa  parlamentoDebug()  per
+ * stampare lo stato corrente.
+ * ========================================================= */
+'use strict';
+
+// =========================================================
+// 1. CONFIGURAZIONE E COSTANTI
+// =========================================================
 const SEGGI_TOTALI = 400;
 const RIGHE = 5;
-let partiti = JSON.parse(localStorage.getItem('partitiSalvati')) || [];
-let presidente = JSON.parse(localStorage.getItem('presidenteSalvato')) || null;
-let presidenteConsiglio = JSON.parse(localStorage.getItem('presidenteConsiglio')) || null;
-let coalizioneMaggioranza = JSON.parse(localStorage.getItem('coalizioneMaggioranza')) || [];
-let deputati = JSON.parse(localStorage.getItem("deputati")) || null;
-let editingIndex = null;
-let databaseNomi = null;
-let legislatura = parseInt(localStorage.getItem('legislatura')) || 1;
+const IDEOLOGIE = ['sinistra', 'centro', 'destra'];
+const PAUSA_FIDUCIA_MS = 500;      // attesa prima del voto di fiducia automatico
+const TOLLERANZA_PERC = 1e-6;      // tolleranza per i confronti tra percentuali decimali
 
-//DICHIARAZIONE ELEMENTI HTML
-const form = document.getElementById('partitoForm');
-const parlamento = document.getElementById('parlamento');
-const legenda = document.getElementById('legenda');
-const btnVota = document.getElementById('btnVota');
-const btnReset = document.getElementById('btnReset');
-const btnPdC = document.getElementById('btnPdC');
-const btnCoalizione = document.getElementById('btnCoalizione');
-const presidenteDiv = document.getElementById('presidente');
-const pdcDiv = document.getElementById('pdcDiv');
-const percentualeDiv = document.getElementById('percentuale-riempimento');
-const btnDimissioni = document.getElementById("btnDimissioni");
-const btnGestioneMaggioranza = document.getElementById("btnGestioneMaggioranza");
-const btnSfiducia = document.getElementById("btnSfiducia");
+// Chiavi di localStorage (un solo posto in cui cambiarle)
+const CHIAVI = {
+  partiti: 'partitiSalvati',
+  presidente: 'presidenteSalvato',
+  governo: 'presidenteConsiglio',
+  maggioranza: 'coalizioneMaggioranza',
+  deputati: 'deputati',
+  legislatura: 'legislatura',
+  schermata: 'schermataAttiva',
+  leggi: 'archivioLeggi'
+};
 
-const editFormContainer = document.getElementById('editFormContainer');
-const editForm = document.getElementById('editForm');
-const editNome = document.getElementById('editNome');
-const editColore = document.getElementById('editColore');
-const editIdeologia = document.getElementById('editIdeologia');
-const editPercentuale = document.getElementById('editPercentuale');
-const editCancel = document.getElementById('editCancel');
-
-const btnArchivioLeggi = document.getElementById("btnArchivioLeggi");
-const archivioLeggiContainer = document.getElementById("archivioLeggi");
-const listaLeggi = document.getElementById("listaLeggi");
-const chiudiArchivio = document.getElementById("chiudiArchivio");
-//PAGINA INIZIALE
-const landingScreen = document.getElementById('landingScreen');
-const btnSimulaElezioni = document.getElementById('btnSimulaElezioni');
-const btnCostruisciParlamento = document.getElementById('btnCostruisciParlamento');
-const btnHome = document.getElementById('btnHome');
-//PAUSA
-const btnPausa = document.getElementById('btnPausa');
-const modalPausa = document.getElementById('modalPausa');
-const pausaRiepilogo = document.getElementById('pausaRiepilogo');
-const btnRiprendi = document.getElementById('btnRiprendi');
-const btnNuovaPartita = document.getElementById('btnNuovaPartita');
+// Nomi di riserva: servono solo se data/names.json non è raggiungibile
+const NOMI_RISERVA = {
+  nomiMaschili: ['Marco', 'Luca', 'Paolo', 'Giovanni', 'Andrea', 'Stefano', 'Davide', 'Matteo', 'Roberto', 'Franco'],
+  nomiFemminili: ['Maria', 'Anna', 'Giulia', 'Laura', 'Chiara', 'Sara', 'Elena', 'Paola', 'Francesca', 'Silvia'],
+  cognomi: ['Rossi', 'Bianchi', 'Romano', 'Colombo', 'Ricci', 'Marino', 'Greco', 'Bruno', 'Gallo', 'Conti', 'Costa', 'Fontana']
+};
 
 // =========================================================
-// UTILITY
+// 2. UTILITY
 // =========================================================
+
+const DEBUG = /[?&]debug=1/.test(location.search) || safeGet('debug') === '1';
+
+/** Log visibile solo in modalità debug. */
+function log(...args) { if (DEBUG) console.log('[parlamento]', ...args); }
+
+/** Errore "gestito": lo registriamo con un prefisso riconoscibile e l'app continua. */
+function avviso(contesto, errore) {
+  console.warn('[parlamento] ' + contesto, errore || '');
+}
+
+// --- Storage sicuro: non lancia mai eccezioni (modalità privata, quota piena, dati corrotti) ---
+function safeGet(chiave) {
+  try { return localStorage.getItem(chiave); } catch (e) { return null; }
+}
+function safeSet(chiave, valore) {
+  try { localStorage.setItem(chiave, valore); return true; }
+  catch (e) { avviso('Impossibile salvare "' + chiave + '" (storage non disponibile o pieno)', e); return false; }
+}
+function safeRemove(chiave) {
+  try { localStorage.removeItem(chiave); } catch (e) { /* storage non disponibile */ }
+}
+/** Legge un JSON dallo storage; se manca o è corrotto restituisce `predefinito`. */
+function leggiJSON(chiave, predefinito) {
+  const raw = safeGet(chiave);
+  if (raw === null || raw === undefined) return predefinito;
+  try {
+    const v = JSON.parse(raw);
+    return v === null ? predefinito : v;
+  } catch (e) {
+    avviso('Dato corrotto in "' + chiave + '": lo ignoro', e);
+    safeRemove(chiave);
+    return predefinito;
+  }
+}
+function salvaJSON(chiave, valore) { return safeSet(chiave, JSON.stringify(valore)); }
+
+// --- Numeri ---
+/** Somma le percentuali evitando errori di virgola mobile (33.3+33.3+33.4 -> 100, non 100.00000000000001). */
+function sommaPerc(lista) {
+  const tot = lista.reduce((s, p) => s + (Number(p.percentuale) || 0), 0);
+  return Math.round(tot * 1e6) / 1e6;
+}
+function percPiena(lista) { return sommaPerc(lista) >= 100 - TOLLERANZA_PERC; }
+function fmtPerc(n) { return String(Math.round(n * 100) / 100); }
+
+// --- Validazione dei dati (da storage, da file JSON, da form) ---
+function coloreValido(c) { return typeof c === 'string' && /^#[0-9a-f]{6}$/i.test(c); }
+
+/** Restituisce un partito "pulito" oppure null se non recuperabile. */
+function normalizzaPartito(p) {
+  if (!p || typeof p !== 'object') return null;
+  const nome = typeof p.nome === 'string' ? p.nome.trim() : '';
+  const percentuale = Number(p.percentuale);
+  if (!nome || !Number.isFinite(percentuale) || percentuale <= 0 || percentuale > 100) return null;
+  return {
+    nome,
+    colore: coloreValido(p.colore) ? p.colore : '#888888',
+    ideologia: IDEOLOGIE.includes(p.ideologia) ? p.ideologia : 'centro',
+    percentuale
+  };
+}
+
+/** Pulisce una lista di partiti: scarta i non validi e i doppioni, e taglia l'eccedenza oltre il 100%. */
+function normalizzaListaPartiti(lista) {
+  if (!Array.isArray(lista)) return [];
+  const visti = new Set();
+  const out = [];
+  for (const raw of lista) {
+    const p = normalizzaPartito(raw);
+    if (!p) continue;
+    const k = p.nome.toLowerCase();
+    if (visti.has(k)) continue;
+    if (sommaPerc(out) + p.percentuale > 100 + TOLLERANZA_PERC) continue;
+    visti.add(k);
+    out.push(p);
+  }
+  return out;
+}
+
+/** Controlla nome/percentuale di un partito che l'utente sta inserendo o modificando. Ritorna il messaggio d'errore o null. */
+function validaInputPartito(nome, percentuale, indiceEscluso) {
+  if (!nome) return 'Inserisci il nome del partito.';
+  if (!Number.isFinite(percentuale) || percentuale <= 0) return 'Inserisci una percentuale maggiore di 0.';
+  const doppione = partiti.some((p, i) => i !== indiceEscluso && p.nome.toLowerCase() === nome.toLowerCase());
+  if (doppione) return 'Esiste già un partito con questo nome.';
+  const altri = partiti.filter((p, i) => i !== indiceEscluso);
+  const libero = Math.round((100 - sommaPerc(altri)) * 1e6) / 1e6;
+  if (percentuale > libero + TOLLERANZA_PERC) return 'Non puoi inserire più di ' + fmtPerc(libero) + '%';
+  return null;
+}
+
+// --- DOM ---
+/** Come getElementById, ma se l'elemento manca dice esattamente quale (invece di un generico "null"). */
+function byId(id) {
+  const el = document.getElementById(id);
+  if (!el) throw new Error('Elemento #' + id + ' non trovato in index.html');
+  return el;
+}
 
 // Evita che nomi di partito con caratteri speciali (", <, >, &) rompano l'HTML generato
 function escapeHtml(str) {
@@ -63,6 +161,82 @@ function escapeHtml(str) {
     .replace(/'/g, "&#39;");
 }
 
+// --- Errori imprevisti: li registriamo in modo leggibile (non bloccano l'app) ---
+window.addEventListener('error', (e) => avviso('Errore non gestito: ' + e.message + ' (' + e.filename + ':' + e.lineno + ')'));
+window.addEventListener('unhandledrejection', (e) => avviso('Promise rifiutata senza gestione', e.reason));
+
+// =========================================================
+// 3. STATO DELL'APPLICAZIONE
+// (variabili globali volutamente: elezioni.js le usa; vedi anche parlamentoDebug())
+// =========================================================
+let partiti = normalizzaListaPartiti(leggiJSON(CHIAVI.partiti, []));
+let presidente = leggiJSON(CHIAVI.presidente, null);
+let presidenteConsiglio = leggiJSON(CHIAVI.governo, null);
+let coalizioneMaggioranza = normalizzaListaPartiti(leggiJSON(CHIAVI.maggioranza, []));
+let deputati = leggiJSON(CHIAVI.deputati, null);
+let editingIndex = null;
+let databaseNomi = null;
+let legislatura = Math.max(1, parseInt(safeGet(CHIAVI.legislatura), 10) || 1);
+let votazioneInCorso = false;   // impedisce due votazioni sovrapposte (doppio click, timer)
+
+// i deputati devono essere una lista di SEGGI_TOTALI stringhe, altrimenti si rigenerano
+if (!Array.isArray(deputati) || deputati.length < SEGGI_TOTALI || !deputati.every(d => typeof d === 'string')) deputati = null;
+// presidente e governo devono avere la forma attesa
+if (!presidente || typeof presidente !== 'object' || typeof presidente.nome !== 'string' || typeof presidente.partito !== 'string') presidente = null;
+if (!presidenteConsiglio || typeof presidenteConsiglio !== 'object' || typeof presidenteConsiglio.nome !== 'string' || typeof presidenteConsiglio.partito !== 'string') presidenteConsiglio = null;
+if (presidenteConsiglio && !Array.isArray(presidenteConsiglio.ministri)) presidenteConsiglio.ministri = [];
+
+/** Stampa lo stato corrente in console (utile per il debug). */
+function parlamentoDebug() {
+  const stato = { partiti, presidente, presidenteConsiglio, coalizioneMaggioranza, legislatura, votazioneInCorso, deputatiCaricati: deputati ? deputati.length : 0 };
+  console.log('[parlamento] stato', stato);
+  return stato;
+}
+window.parlamentoDebug = parlamentoDebug;
+
+// =========================================================
+// 4. ELEMENTI HTML
+// =========================================================
+const form = byId('partitoForm');
+const parlamento = byId('parlamento');
+const legenda = byId('legenda');
+const btnVota = byId('btnVota');
+const btnReset = byId('btnReset');
+const btnPdC = byId('btnPdC');
+const btnCoalizione = byId('btnCoalizione');
+const presidenteDiv = byId('presidente');
+const pdcDiv = byId('pdcDiv');
+const percentualeDiv = byId('percentuale-riempimento');
+const btnDimissioni = byId("btnDimissioni");
+const btnGestioneMaggioranza = byId("btnGestioneMaggioranza");
+const btnSfiducia = byId("btnSfiducia");
+
+const editFormContainer = byId('editFormContainer');
+const editForm = byId('editForm');
+const editNome = byId('editNome');
+const editColore = byId('editColore');
+const editIdeologia = byId('editIdeologia');
+const editPercentuale = byId('editPercentuale');
+const editCancel = byId('editCancel');
+
+const btnArchivioLeggi = byId("btnArchivioLeggi");
+const archivioLeggiContainer = byId("archivioLeggi");
+const listaLeggi = byId("listaLeggi");
+const chiudiArchivio = byId("chiudiArchivio");
+//PAGINA INIZIALE
+const landingScreen = document.getElementById('landingScreen'); // opzionale
+const btnSimulaElezioni = byId('btnSimulaElezioni');
+const btnCostruisciParlamento = byId('btnCostruisciParlamento');
+const btnHome = byId('btnHome');
+//PAUSA
+const btnPausa = byId('btnPausa');
+const modalPausa = byId('modalPausa');
+const pausaRiepilogo = byId('pausaRiepilogo');
+const btnRiprendi = byId('btnRiprendi');
+const btnNuovaPartita = byId('btnNuovaPartita');
+
+// =========================================================
+// 5. SCHERMATA INIZIALE E PAUSA
 // =========================================================
 // GESTIONE SCHERMATA INIZIALE
 // =========================================================
@@ -70,7 +244,7 @@ function escapeHtml(str) {
 function entraNelParlamento() {
   document.body.classList.remove('landing-active');
   document.body.classList.remove('elezioni-active');
-  localStorage.setItem('schermataAttiva', 'parlamento');
+  safeSet(CHIAVI.schermata, 'parlamento');
 
   if (landingScreen) {
     landingScreen.style.display = 'none';
@@ -86,10 +260,15 @@ btnCostruisciParlamento.addEventListener('click', () => {
 // MODALITÀ SIMULAZIONE ELETTORALE
 
 btnSimulaElezioni.addEventListener('click', () => {
-  apriSimulazioneElezioni(); // definita in js/elezioni.js
+  // apriSimulazioneElezioni è definita in js/elezioni.js
+  if (typeof apriSimulazioneElezioni === 'function') {
+    apriSimulazioneElezioni();
+  } else {
+    alert("Impossibile aprire la simulazione: il file js/elezioni.js non è stato caricato. Controlla che esista nella cartella js/ con questo nome esatto.");
+  }
 });
 // Ripristina la schermata visualizzata prima del refresh
-if (localStorage.getItem('schermataAttiva') === 'parlamento') {
+if (safeGet(CHIAVI.schermata) === 'parlamento') {
   entraNelParlamento();
 }
 
@@ -98,7 +277,7 @@ if (localStorage.getItem('schermataAttiva') === 'parlamento') {
 btnHome.addEventListener('click', () => {
   modalPausa.style.display = 'none';
   document.body.classList.add('landing-active');
-  localStorage.setItem('schermataAttiva','iniziale');
+  safeSet(CHIAVI.schermata, 'iniziale');
 
   if (landingScreen) {
     landingScreen.style.display = 'flex';
@@ -123,16 +302,15 @@ function rigaPausa(etichetta, valore) {
 
 function apriPausa() {
   const dati = assegnaSeggi();
-  const totPerc = partiti.reduce((s, p) => s + p.percentuale, 0);
+  const totPerc = sommaPerc(partiti);
   const seggiMagg = dati
     .filter(p => coalizioneMaggioranza.some(c => c.nome === p.nome))
     .reduce((s, p) => s + p.seggi, 0);
-  const leggi = (JSON.parse(localStorage.getItem('archivioLeggi')) || [])
-    .filter(l => (l.legislatura || 1) === legislatura);
+  const leggi = leggiArchivio().filter(l => (l.legislatura || 1) === legislatura);
 
   pausaRiepilogo.innerHTML = '';
   pausaRiepilogo.appendChild(rigaPausa('Legislatura', toRoman(legislatura)));
-  pausaRiepilogo.appendChild(rigaPausa('Partiti', `${partiti.length} (${totPerc}% dei seggi)`));
+  pausaRiepilogo.appendChild(rigaPausa('Partiti', `${partiti.length} (${fmtPerc(totPerc)}% dei seggi)`));
   pausaRiepilogo.appendChild(rigaPausa('Maggioranza', coalizioneMaggioranza.length ? `${seggiMagg} seggi` : 'Nessuna'));
   pausaRiepilogo.appendChild(rigaPausa('Governo', presidenteConsiglio ? `${presidenteConsiglio.nome} (${presidenteConsiglio.partito})` : 'Nessuno'));
   pausaRiepilogo.appendChild(rigaPausa('Leggi approvate', String(leggi.length)));
@@ -159,8 +337,8 @@ btnNuovaPartita.addEventListener('click', async () => {
   presidenteConsiglio = null;
   coalizioneMaggioranza = [];
   legislatura = 1;
-  localStorage.setItem('legislatura', legislatura);
-  localStorage.removeItem('archivioLeggi');
+  safeSet(CHIAVI.legislatura, legislatura);
+  safeRemove(CHIAVI.leggi);
 
   chiudiPausa();
   updateTitle();
@@ -184,8 +362,9 @@ document.addEventListener('keydown', (e) => {
   if (!altraFinestra) apriPausa();
 });
 
-const btnLegge = document.getElementById("btnLegge");
+const btnLegge = byId("btnLegge");
 function toRoman(num){
+  num = Math.max(1, Math.min(3999, parseInt(num, 10) || 1));
   const map = [
     [1000, "M"], [900, "CM"], [500, "D"], [400, "CD"],
     [100, "C"], [90, "XC"], [50, "L"], [40, "XL"],
@@ -200,7 +379,7 @@ function toRoman(num){
   }
   return result;
 }
-const titoloParlamento = document.getElementById('titoloParlamento');
+const titoloParlamento = byId('titoloParlamento');
 function updateTitle(){
   titoloParlamento.textContent = `Il Tuo Parlamento - Legislatura ${toRoman(legislatura)}`;
 }
@@ -226,9 +405,10 @@ function controllaBlocchiAzioni() {
       if (style.display !== "none") visibili++;
     });
 
+    if (!msgDiv) return; // blocco senza messaggio "nessuna azione": niente da mostrare
     if (visibili === 0) {
-      const titolo = blocco.querySelector("h4").textContent;
-      msgDiv.textContent = getMessaggioPerBlocco(titolo);
+      const h4 = blocco.querySelector("h4");
+      msgDiv.textContent = getMessaggioPerBlocco(h4 ? h4.textContent : "");
       msgDiv.style.display = "block";
     } else {
       msgDiv.style.display = "none";
@@ -236,29 +416,48 @@ function controllaBlocchiAzioni() {
   });
 }
 
-aggiornaUI();
-aggiornaPresidente();
-aggiornaPdC();
-updateTitle();
+// =========================================================
+// NOMI DEI DEPUTATI
+// =========================================================
 
-//FETCH DEI NOMI 
-fetch("data/names.json")
-  .then(r => r.json())
-  .then(data => {
-    console.log(data);
-    if (!deputati) {
-      deputati = [];
-      for (let i = 0; i < SEGGI_TOTALI; i++) {
-        const genere = Math.random() < 0.5 ? "nomiMaschili" : "nomiFemminili";
-        const nome = data[genere][Math.floor(Math.random() * data[genere].length)];
-        const cognome = data.cognomi[Math.floor(Math.random() * data.cognomi.length)];
-        deputati.push(`On. ${nome} ${cognome}`);
-      }
-      localStorage.setItem("deputati", JSON.stringify(deputati));
-    }
-    disegnaParlamento();
-  })
-  .catch(err => console.error(err));
+/** Genera SEGGI_TOTALI nomi a partire da un database {nomiMaschili, nomiFemminili, cognomi}. */
+function generaDeputati(db) {
+  const casuale = (lista) => lista[Math.floor(Math.random() * lista.length)];
+  const lista = [];
+  for (let i = 0; i < SEGGI_TOTALI; i++) {
+    const genere = Math.random() < 0.5 ? "nomiMaschili" : "nomiFemminili";
+    lista.push(`On. ${casuale(db[genere])} ${casuale(db.cognomi)}`);
+  }
+  return lista;
+}
+
+function dbNomiValido(db) {
+  return !!db && ['nomiMaschili', 'nomiFemminili', 'cognomi'].every(k => Array.isArray(db[k]) && db[k].length > 0);
+}
+
+/** Carica data/names.json; se manca o è rotto usa i nomi di riserva. Garantisce che `deputati` sia sempre valorizzato. */
+async function caricaNomi() {
+  if (deputati) return;
+  let db = null;
+  try {
+    const r = await fetch("data/names.json");
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    db = await r.json();
+    if (!dbNomiValido(db)) throw new Error('formato di names.json non valido');
+  } catch (e) {
+    avviso('data/names.json non utilizzabile: uso i nomi di riserva', e);
+    db = NOMI_RISERVA;
+  }
+  databaseNomi = db;
+  deputati = generaDeputati(db);
+  salvaJSON(CHIAVI.deputati, deputati);
+}
+
+/** Un nome di deputato a caso (mai undefined, anche se i nomi non sono ancora caricati). */
+function nomeDeputatoCasuale() {
+  if (deputati && deputati.length) return deputati[Math.floor(Math.random() * deputati.length)];
+  return "On. Deputato";
+}
 
 // index = indice GLOBALE del seggio (0..399): ogni seggio ha un nome diverso
 function generaNomeCasuale(index){
@@ -270,33 +469,34 @@ function generaNomeCasuale(index){
 //FINE CARICAMENTO PARLAMENTI
 form.addEventListener('submit', e=>{
   e.preventDefault();
-  const nome = document.getElementById('nome').value.trim();
-  const colore = document.getElementById('colore').value;
-  const ideologia = document.getElementById('ideologia').value;
-  const percentuale = parseFloat(document.getElementById('percentuale').value);
-  const totEsistente = partiti.reduce((s,p)=>s+p.percentuale,0);
-  if(totEsistente+percentuale>100) return alert(`Non puoi inserire più di ${100-totEsistente}%`);
+  const nome = byId('nome').value.trim();
+  const colore = byId('colore').value;
+  const ideologia = byId('ideologia').value;
+  const percentuale = parseFloat(byId('percentuale').value);
+  const errore = validaInputPartito(nome, percentuale, -1);
+  if (errore) return alert(errore);
   partiti.push({nome,colore,ideologia,percentuale});
   salvaPartiti();
   form.reset();
 });
 
 function salvaPartiti(){
-  localStorage.setItem('partitiSalvati', JSON.stringify(partiti));
-  // aggiorno le referenze di presidente/pdc/coalizione se necessario:
+  salvaJSON(CHIAVI.partiti, partiti);
+  // aggiorno le referenze di presidente/pdc/coalizione se necessario
+  // (si confronta il PARTITO della carica, non il nome della persona)
   // - se il partito del presidente è stato rimosso, rimuovo il presidente
-  if (presidente && !partiti.find(p => p.nome === presidente.nome)) presidente = null;
-  // - se PdC è di partito rimosso -> azzera
-  if (presidenteConsiglio && !partiti.find(p => p.nome === presidenteConsiglio.nome)) presidenteConsiglio = null;
+  if (presidente && !partiti.find(p => p.nome === presidente.partito)) presidente = null;
+  // - se il partito del PdC è stato rimosso, azzero il governo
+  if (presidenteConsiglio && !partiti.find(p => p.nome === presidenteConsiglio.partito)) presidenteConsiglio = null;
   // - aggiorna i colori/nome nella coalizione se un partito è stato rinominato/aggiornato
   if (coalizioneMaggioranza.length) {
     coalizioneMaggioranza = coalizioneMaggioranza
       .map(c => { const found = partiti.find(p => p.nome === c.nome); return found ? {...found} : null; })
       .filter(Boolean);
   }
-  localStorage.setItem('presidenteSalvato', JSON.stringify(presidente));
-  localStorage.setItem('presidenteConsiglio', JSON.stringify(presidenteConsiglio));
-  localStorage.setItem('coalizioneMaggioranza', JSON.stringify(coalizioneMaggioranza));
+  salvaJSON(CHIAVI.presidente, presidente);
+  salvaJSON(CHIAVI.governo, presidenteConsiglio);
+  salvaJSON(CHIAVI.maggioranza, coalizioneMaggioranza);
   aggiornaUI();
   disegnaParlamento();
   aggiornaPresidente();
@@ -306,7 +506,7 @@ function salvaPartiti(){
 // Assegnazione seggi con metodo dei resti più alti:
 // a parlamento pieno (100%) la somma dei seggi è sempre esattamente SEGGI_TOTALI.
 function assegnaSeggi(){
-  const totPerc = partiti.reduce((s,p)=>s+p.percentuale,0);
+  const totPerc = sommaPerc(partiti);
   const target = Math.round(totPerc / 100 * SEGGI_TOTALI);
 
   const quote = partiti.map((p, i) => {
@@ -343,6 +543,7 @@ function haMaggioranza() {
 }
 // Schiarisce un colore esadecimale di una percentuale
 function schiarisciColore(hex, percent) {
+  if (!coloreValido(hex)) return '#cccccc';
   let r = parseInt(hex.slice(1,3),16);
   let g = parseInt(hex.slice(3,5),16);
   let b = parseInt(hex.slice(5,7),16);
@@ -396,15 +597,16 @@ function aggiornaUI(){
     legenda.appendChild(box);
   });
 
-  const totPerc = partiti.reduce((s,p)=>s+p.percentuale,0);
-  percentualeDiv.textContent=`Riempimento parlamento: ${totPerc}%`;
-  form.style.pointerEvents = (totPerc >= 100) ? "none" : "auto";
-  form.style.opacity = (totPerc >= 100) ? "0.5" : "1";
+  const totPerc = sommaPerc(partiti);
+  const pieno = percPiena(partiti);
+  percentualeDiv.textContent=`Riempimento parlamento: ${fmtPerc(totPerc)}%`;
+  form.style.pointerEvents = pieno ? "none" : "auto";
+  form.style.opacity = pieno ? "0.5" : "1";
 
   // OPZIONI VISIBILITA'
 
   // btnVota compare quando parlamento pieno e non è ancora stato eletto il presidente
-  if(totPerc===100 && !presidente){ btnVota.style.display='block'; } else { btnVota.style.display='none'; }
+  if(pieno && !presidente){ btnVota.style.display='block'; } else { btnVota.style.display='none'; }
   // btnCoalizione compare solo dopo elezione presidente e prima creazione coalizione
   if (presidente && coalizioneMaggioranza.length===0) { btnCoalizione.style.display='block'; } else { btnCoalizione.style.display='none'; }
   // btnPdC compare solo se coalizione creata e PdC non ancora nominato
@@ -412,9 +614,9 @@ function aggiornaUI(){
   // mostra dimissioni solo se esiste un governo
   if (presidenteConsiglio) { btnDimissioni.style.display = "block"; } else { btnDimissioni.style.display = "none"; }
   //proponi legge non viene mostrato 
-  if (presidenteConsiglio && partiti.reduce((s,p)=>s+p.percentuale,0) === 100) { btnLegge.style.display = "inline-block"; } else {btnLegge.style.display = "none";}
+  if (presidenteConsiglio && pieno) { btnLegge.style.display = "inline-block"; } else {btnLegge.style.display = "none";}
   // reset button visibile quando parlamento pieno
-  if(totPerc===100) btnReset.style.display='block'; else btnReset.style.display='none';
+  if(pieno) btnReset.style.display='block'; else btnReset.style.display='none';
   // mostra il bottone solo se esiste una vera maggioranza
   if (coalizioneMaggioranza.length > 0 && haMaggioranza()) { btnGestioneMaggioranza.style.display = "block"; } else { btnGestioneMaggioranza.style.display = "none";}
   if (presidenteConsiglio) { btnSfiducia.style.display = "block"; } else { btnSfiducia.style.display = "none"; }
@@ -484,7 +686,7 @@ function disegnaParlamento(){
     pdcCircle.appendChild(title);
     parlamento.appendChild(pdcCircle);
 
-    pdcc.ministri.forEach((m,i)=>{
+    (pdcc.ministri || []).slice(0, 6).forEach((m,i)=>{
       const dx = (i<3?-1:1)*(i%3+1)*25;
       const cerchio = document.createElementNS('http://www.w3.org/2000/svg','circle');
       cerchio.setAttribute('cx',400+dx); cerchio.setAttribute('cy',360); cerchio.setAttribute('r',8);
@@ -492,7 +694,7 @@ function disegnaParlamento(){
       const titleM = document.createElementNS('http://www.w3.org/2000/svg','title');
       // assegno ruoli ministeriali in ordine
       const ruoli = [`Ministro dell'Interno`,`Ministro dell'Economia`,`Ministro della Difesa`,`Ministro degli Esteri`,`Ministro della Giustizia`,`Ministro della Salute`];
-      titleM.textContent = `${ruoli[i]}: ${m.nome} (${m.partito})`;
+      titleM.textContent = `${ruoli[i] || 'Ministro'}: ${m.nome} (${m.partito})`;
       cerchio.appendChild(titleM);
       parlamento.appendChild(cerchio);
     });
@@ -502,19 +704,24 @@ function disegnaParlamento(){
 let parlamentiDisponibili = [];
 
 fetch("data/legislatures.json")
-  .then(r => r.json())
+  .then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
   .then(data => {
-    parlamentiDisponibili = data.parlamenti;
-    console.log(parlamentiDisponibili)
-  });
+    parlamentiDisponibili = (data && Array.isArray(data.parlamenti)) ? data.parlamenti : [];
+    log('parlamenti disponibili', parlamentiDisponibili);
+  })
+  .catch(err => avviso('data/legislatures.json non utilizzabile: nessun parlamento precaricato', err));
 
-const btnCaricaParlamento = document.getElementById("btnCaricaParlamento");
-const modalParlamenti = document.getElementById("modalParlamenti");
-const listaParlamenti = document.getElementById("listaParlamenti");
-const chiudiParlamenti = document.getElementById("chiudiParlamenti");
+const btnCaricaParlamento = byId("btnCaricaParlamento");
+const modalParlamenti = byId("modalParlamenti");
+const listaParlamenti = byId("listaParlamenti");
+const chiudiParlamenti = byId("chiudiParlamenti");
 
 btnCaricaParlamento.onclick = () => {
   listaParlamenti.innerHTML = "";
+
+  if (parlamentiDisponibili.length === 0) {
+    listaParlamenti.innerHTML = '<p style="text-align:center; color:#555;">Nessun parlamento disponibile</p>';
+  }
 
   parlamentiDisponibili.forEach(p => {
     const btn = document.createElement("button");
@@ -533,21 +740,29 @@ chiudiParlamenti.onclick = () => {
 };
 function caricaParlamento(p) {
 
+  // i dati arrivano da un file esterno: li validiamo e ne facciamo una copia indipendente
+  const lista = normalizzaListaPartiti(p && p.partiti);
+  if (lista.length === 0) {
+    modalParlamenti.style.display = "none";
+    mostraRisultato("⚠️ Parlamento non valido", "Questo parlamento non contiene partiti utilizzabili.");
+    return;
+  }
+
   // reset totale stato
-  partiti = [...p.partiti];
+  partiti = lista;
   presidente = null;
   presidenteConsiglio = null;
   coalizioneMaggioranza = [];
 
   // aggiorna legislatura
-  legislatura = p.legislatura || 1;
-  localStorage.setItem('legislatura', legislatura);
+  legislatura = Math.max(1, parseInt(p.legislatura, 10) || 1);
+  safeSet(CHIAVI.legislatura, legislatura);
 
   // salva partiti
-  localStorage.setItem('partitiSalvati', JSON.stringify(partiti));
-  localStorage.removeItem('presidenteSalvato');
-  localStorage.removeItem('presidenteConsiglio');
-  localStorage.removeItem('coalizioneMaggioranza');
+  salvaJSON(CHIAVI.partiti, partiti);
+  safeRemove(CHIAVI.presidente);
+  safeRemove(CHIAVI.governo);
+  safeRemove(CHIAVI.maggioranza);
 
   // UI update
   updateTitle();
@@ -570,7 +785,7 @@ btnVota.addEventListener('click', simulaVotoPresidente);
 btnCoalizione.addEventListener('click', mostraCoalizione);
 btnPdC.addEventListener('click', nominaPdC);
 btnReset.addEventListener('click', async ()=>{const conferma = await mostraConferma("⚠️ Scioglimento Parlamento", `Vuoi sciogliere il Parlamento? Verranno indette nuove elezioni.`); 
-if(!conferma) return;  partiti=[]; presidente=null; presidenteConsiglio=null; coalizioneMaggioranza=[]; legislatura++; localStorage.setItem('legislatura', legislatura); updateTitle(); salvaPartiti(); });
+if(!conferma) return;  partiti=[]; presidente=null; presidenteConsiglio=null; coalizioneMaggioranza=[]; legislatura++; safeSet(CHIAVI.legislatura, legislatura); updateTitle(); salvaPartiti(); });
 btnDimissioni.addEventListener("click", dimissioniPremier);
 btnGestioneMaggioranza.addEventListener("click", mostraGestioneMaggioranza);
 btnSfiducia.addEventListener("click", async () => {
@@ -591,7 +806,8 @@ btnSfiducia.addEventListener("click", async () => {
   btnConfermaSi.onclick = () => {
     const scelta = document.querySelector('input[name="sfiducia"]:checked');
     if (!scelta) return alert("Seleziona un partito");
-    const partitoScelto = partiti[parseInt(scelta.value)];
+    const partitoScelto = partiti[parseInt(scelta.value, 10)];
+    if (!partitoScelto) return;
     modalConferma.style.display = "none";
     simulaVotazione({
       tipo: "sfiducia",
@@ -674,7 +890,7 @@ function mostraGestioneMaggioranza() {
       }
 
       const [azione, idxStr] = scelta.value.split(":");
-      const partitoScelto = partiti[parseInt(idxStr)];
+      const partitoScelto = partiti[parseInt(idxStr, 10)];
       if (!partitoScelto) return;
       const nomePartito = partitoScelto.nome;
 
@@ -697,7 +913,7 @@ function mostraGestioneMaggioranza() {
         // 👉 aggiorno fiducia anche quando entra
         setTimeout(() => {
           simulaVotazione({ tipo: "fiducia" });
-        }, 500);
+        }, PAUSA_FIDUCIA_MS);
       }
 
       modalConferma.style.display = "none";
@@ -712,6 +928,16 @@ function mostraGestioneMaggioranza() {
 }
 
 async function simulaVotoPresidente(){
+  if (votazioneInCorso) return;
+  votazioneInCorso = true;
+  try {
+    await eseguiVotoPresidente();
+  } finally {
+    votazioneInCorso = false;
+  }
+}
+
+async function eseguiVotoPresidente(){
   btnVota.style.display='none';
   const cerchi=[...parlamento.querySelectorAll('circle')];
   presidenteDiv.textContent="Votazione in corso...";
@@ -721,15 +947,19 @@ async function simulaVotoPresidente(){
     subset.forEach(c=>c.classList.remove('voto-attivo'));
   }
   const scelto = scegliPresidente();
-  if(!scelto){ alert("Errore: impossibile scegliere presidente (seggi=0)."); return; }
-  const nomeDeputato = deputati[Math.floor(Math.random() * deputati.length)];
+  if(!scelto){
+    alert("Errore: impossibile scegliere presidente (seggi=0).");
+    aggiornaPresidente(); aggiornaUI(); // ripristina testo e pulsanti
+    return;
+  }
+  const nomeDeputato = nomeDeputatoCasuale();
   presidente = { 
     nome: nomeDeputato,        // nome persona
     partito: scelto.nome,      // nome partito
     colore: scelto.colore 
   };
-  localStorage.setItem('presidenteSalvato',JSON.stringify(presidente));
-  aggiornaPresidente(); disegnaParlamento(); btnCoalizione.style.display='block';
+  salvaJSON(CHIAVI.presidente, presidente);
+  aggiornaPresidente(); disegnaParlamento(); aggiornaUI();
 }
 
 function aggiornaPresidente(){ 
@@ -770,12 +1000,12 @@ function mostraCoalizione() {
 
       checkboxes.forEach(cb => {
         if (cb.checked) {
-          const p = dati[parseInt(cb.value)];
+          const p = dati[parseInt(cb.value, 10)];
           if (p) seggiTotali += p.seggi;
         }
       });
 
-      const coalTotEl = document.getElementById("coalTot");
+      const coalTotEl = byId("coalTot");
 
       if (seggiTotali >= SEGGI_TOTALI / 2 + 1) {
         coalTotEl.style.color = '#1f7a1f';
@@ -795,15 +1025,15 @@ function mostraCoalizione() {
 
     btnConfermaSi.onclick = () => {
       const checked = [...modalConferma.querySelectorAll('input[type="checkbox"]:checked')]
-        .map(cb => parseInt(cb.value));
+        .map(cb => parseInt(cb.value, 10));
 
       if (checked.length === 0) {
         alert("Seleziona almeno un partito.");
         return;
       }
 
-      coalizioneMaggioranza = partiti.filter((p, i) => checked.includes(i));
-      localStorage.setItem('coalizioneMaggioranza', JSON.stringify(coalizioneMaggioranza));
+      coalizioneMaggioranza = partiti.filter((p, i) => checked.includes(i)).map(p => ({ ...p }));
+      salvaJSON(CHIAVI.maggioranza, coalizioneMaggioranza);
 
       modalConferma.style.display = "none";
 
@@ -847,7 +1077,7 @@ function nominaPdC() {
     }
     const idx = Math.floor(Math.random()*pool.length);
     const scelto = pool.splice(idx,1)[0];
-    const nomeMinistro = deputati[Math.floor(Math.random() * deputati.length)];
+    const nomeMinistro = nomeDeputatoCasuale();
 
     ministri.push({
       nome: nomeMinistro,
@@ -855,14 +1085,14 @@ function nominaPdC() {
       colore: scelto.colore
     });
   }
-  const nomePdC = deputati[Math.floor(Math.random() * deputati.length)];
+  const nomePdC = nomeDeputatoCasuale();
   presidenteConsiglio = { 
     nome: nomePdC,            // nome persona
     partito: pdcPartito.nome, // partito
     colore: pdcPartito.colore, 
     ministri 
 };
-  localStorage.setItem('presidenteConsiglio', JSON.stringify(presidenteConsiglio));
+  salvaJSON(CHIAVI.governo, presidenteConsiglio);
   pdcDiv.innerHTML = `Presidente del Consiglio: <span style="color:${pdcPartito.colore};font-weight:bold">${escapeHtml(presidenteConsiglio.nome)}</span> (${escapeHtml(presidenteConsiglio.partito)})`;
   btnPdC.style.display='none';
   btnLegge.style.display="inline-block";
@@ -870,7 +1100,7 @@ function nominaPdC() {
   disegnaParlamento();
   setTimeout(() => {
     simulaVotazione({tipo: "fiducia"});
-  }, 500);
+  }, PAUSA_FIDUCIA_MS);
 }
 async function dimissioniPremier() {
 
@@ -891,8 +1121,8 @@ async function dimissioniPremier() {
   coalizioneMaggioranza = [];
 
   // 🔄 aggiorno storage
-  localStorage.removeItem("presidenteConsiglio");
-  localStorage.removeItem("coalizioneMaggioranza");
+  safeRemove(CHIAVI.governo);
+  safeRemove(CHIAVI.maggioranza);
 
   // 🔄 UI
   aggiornaPdC();
@@ -910,24 +1140,24 @@ async function dimissioniPremier() {
   );
 }
 //PARTE LEGGI
-const leggeContainer = document.getElementById("leggeContainer");
+const leggeContainer = byId("leggeContainer");
 
-const partitoProponenteDiv = document.getElementById("partitoProponenteDiv"); // contenitore select
-const partitoProponenteSelect = document.getElementById("partitoProponente");
+const partitoProponenteDiv = byId("partitoProponenteDiv"); // contenitore select
+const partitoProponenteSelect = byId("partitoProponente");
 
 btnLegge.onclick = () => {
   leggeContainer.style.display = "flex";
 
   // reset campi
-  document.getElementById("titoloLegge").value = "";
-  document.getElementById("tipoLegge").value = "";
+  byId("titoloLegge").value = "";
+  byId("tipoLegge").value = "";
   partitoProponenteDiv.style.display = "none";
   partitoProponenteSelect.innerHTML = "";
 };
 
 // mostra/nasconde select a seconda del tipo di legge
-document.getElementById("tipoLegge").addEventListener("change", () => {
-  const tipo = document.getElementById("tipoLegge").value;
+byId("tipoLegge").addEventListener("change", () => {
+  const tipo = byId("tipoLegge").value;
 
   if (tipo === "parlamento") {
     partitoProponenteDiv.style.display = "block";
@@ -944,17 +1174,18 @@ document.getElementById("tipoLegge").addEventListener("change", () => {
   }
 });
 
-document.getElementById("annullaLegge").onclick = () => {
+byId("annullaLegge").onclick = () => {
   leggeContainer.style.display = "none";
 };
 
-document.getElementById("inviaLegge").onclick = () => {
-  const titolo = document.getElementById("titoloLegge").value;
-  const tipo = document.getElementById("tipoLegge").value;
+byId("inviaLegge").onclick = () => {
+  const titolo = byId("titoloLegge").value.trim();
+  const tipo = byId("tipoLegge").value;
   const proponente = partitoProponenteSelect.value || null;
 
-  if (!titolo.trim()) return;
+  if (!titolo) return;
   if (!tipo) return alert("❌ Seleziona un tipo di legge prima di inviare.");
+  if (tipo === "parlamento" && !proponente) return alert("❌ Seleziona il partito proponente.");
 
   leggeContainer.style.display = "none";
 
@@ -967,9 +1198,17 @@ document.getElementById("inviaLegge").onclick = () => {
   });
 };
 
+/** Archivio leggi dallo storage: sempre un array di oggetti validi, anche se i dati sono corrotti. */
+function leggiArchivio() {
+  const raw = leggiJSON(CHIAVI.leggi, []);
+  if (!Array.isArray(raw)) return [];
+  return raw.filter(l => l && typeof l === 'object' && typeof l.titolo === 'string')
+            .map(l => ({ ...l, data: typeof l.data === 'string' ? l.data : '' }));
+}
+
 function salvaLegge(titolo, tipoLegge){
 
-  let leggi = JSON.parse(localStorage.getItem("archivioLeggi")) || [];
+  const leggi = leggiArchivio();
 
   leggi.push({
     titolo: titolo,
@@ -978,15 +1217,15 @@ function salvaLegge(titolo, tipoLegge){
     legislatura: legislatura
   });
 
-  localStorage.setItem("archivioLeggi", JSON.stringify(leggi));
+  salvaJSON(CHIAVI.leggi, leggi);
 
 }
-document.getElementById("chiudiRisultato").onclick = ()=>{
-  document.getElementById("risultatoLegge").style.display="none";
+byId("chiudiRisultato").onclick = ()=>{
+  byId("risultatoLegge").style.display="none";
 }
 btnArchivioLeggi.onclick = () => {
   listaLeggi.innerHTML = '';
-  const leggi = JSON.parse(localStorage.getItem("archivioLeggi")) || [];
+  const leggi = leggiArchivio();
 
   if (leggi.length === 0) {
     listaLeggi.innerHTML = '<p style="text-align:center; color:#555;">Nessuna legge approvata</p>';
@@ -995,7 +1234,7 @@ btnArchivioLeggi.onclick = () => {
     const leggiPerLegislatura = {};
 
     leggi.forEach(l => {
-      const legNum = l.legislatura || 1;
+      const legNum = parseInt(l.legislatura, 10) || 1;
       if (!leggiPerLegislatura[legNum]) leggiPerLegislatura[legNum] = [];
       leggiPerLegislatura[legNum].push(l);
     });
@@ -1008,7 +1247,7 @@ btnArchivioLeggi.onclick = () => {
       blocco.className = 'blocco-legislatura';
 
       const titolo = document.createElement('h4');
-      titolo.textContent = `Legislatura ${toRoman(parseInt(legNum))}`;
+      titolo.textContent = `Legislatura ${toRoman(parseInt(legNum, 10))}`;
       blocco.appendChild(titolo);
 
       leggiPerLegislatura[legNum].forEach(l => {
@@ -1039,6 +1278,10 @@ chiudiArchivio.onclick = () => {
 document.querySelectorAll(".modal").forEach(modal => {
   modal.addEventListener("click", (e) => {
     if (e.target === modal) {
+      if (modal.id === "modalConferma") {
+        btnConfermaNo.click(); // chiude e risolve eventuali promise in attesa (come "Annulla")
+        return;
+      }
       modal.style.display = "none";
       if (modal.id === "modalVoto") ripulisciFranchiTiratori();
     }
@@ -1054,11 +1297,9 @@ editForm.addEventListener('submit', e=>{
   const ideologiaNuovo = editIdeologia.value;
   const percentualeNuovo = parseFloat(editPercentuale.value);
 
-  // controllo percentuale: somma escludendo l'indice in modifica
-  const totEsistente = partiti.reduce((s,p,i)=> i===editingIndex ? s : s + p.percentuale, 0);
-  if (totEsistente + percentualeNuovo > 100) {
-    return alert(`Non puoi inserire più di ${100 - totEsistente}%`);
-  }
+  // controllo nome, doppioni e percentuale (escludendo il partito in modifica)
+  const errore = validaInputPartito(nomeNuovo, percentualeNuovo, editingIndex);
+  if (errore) return alert(errore);
 
 
   // applico la modifica
@@ -1087,7 +1328,7 @@ function aggiornaPdC(){
 }
 
 /* all'avvio: ricostruisco eventuali riferimenti coerenti (nel caso localStorage contenga dati) */
-(function reconciliaAllOnLoad(){
+function riconciliaAllAvvio(){
   // se presidente salvato e partito esiste, aggiorniamo colore se necessario
   if(presidente){
     const found = partiti.find(p=>p.nome===presidente.partito);
@@ -1114,20 +1355,31 @@ function aggiornaPdC(){
       presidenteConsiglio = null;
     }
   }
-})();
+  // il PdC deve appartenere alla maggioranza: altrimenti governo e maggioranza non sono coerenti
+  if (presidenteConsiglio && !coalizioneMaggioranza.some(c => c.nome === presidenteConsiglio.partito)) {
+    presidenteConsiglio = null;
+  }
+  // senza maggioranza non può esistere un governo
+  if (!coalizioneMaggioranza.length) presidenteConsiglio = null;
+  // dati ripuliti: li riscrivo così lo storage resta coerente
+  salvaJSON(CHIAVI.partiti, partiti);
+  salvaJSON(CHIAVI.presidente, presidente);
+  salvaJSON(CHIAVI.governo, presidenteConsiglio);
+  salvaJSON(CHIAVI.maggioranza, coalizioneMaggioranza);
+}
 
 //MODAL VOTAZIONI
-const modal = document.getElementById("modalVoto");
-const modalTitolo = document.getElementById("modalTitolo");
-const modalTesto = document.getElementById("modalTesto");
-const chiudiModal = document.getElementById("chiudiModal");
+const modal = byId("modalVoto");
+const modalTitolo = byId("modalTitolo");
+const modalTesto = byId("modalTesto");
+const chiudiModal = byId("chiudiModal");
 
 //MODAL CONFERMA
-const modalConferma = document.getElementById("modalConferma");
-const confermaTitolo = document.getElementById("confermaTitolo");
-const confermaTesto = document.getElementById("confermaTesto");
-const btnConfermaSi = document.getElementById("btnConfermaSi");
-const btnConfermaNo = document.getElementById("btnConfermaNo");
+const modalConferma = byId("modalConferma");
+const confermaTitolo = byId("confermaTitolo");
+const confermaTesto = byId("confermaTesto");
+const btnConfermaSi = byId("btnConfermaSi");
+const btnConfermaNo = byId("btnConfermaNo");
 
 function mostraRisultato(titolo, testo) {
   modalTitolo.textContent = titolo;
@@ -1420,7 +1672,22 @@ function riepilogoExtra(eventi, dissidenti) {
   return html;
 }
 
-async function simulaVotazione({ tipo, titolo = "", salva = false, proponente = null, tipoLegge = null}) {
+/** Avvia una votazione (fiducia, sfiducia o legge). Una sola alla volta: se ce n'è già una in corso, la richiesta viene ignorata. */
+async function simulaVotazione(opzioni) {
+  if (votazioneInCorso) { log('votazione già in corso: richiesta ignorata', opzioni); return; }
+  votazioneInCorso = true;
+  try {
+    await eseguiVotazione(opzioni);
+  } catch (e) {
+    avviso('Errore durante la votazione', e);
+    ripulisciFranchiTiratori();
+    disegnaParlamento(); // ripristina i colori dei seggi
+  } finally {
+    votazioneInCorso = false;
+  }
+}
+
+async function eseguiVotazione({ tipo, titolo = "", salva = false, proponente = null, tipoLegge = null}) {
 
   const dati = assegnaSeggi();
   let favorevoli = 0;
@@ -1480,7 +1747,6 @@ async function simulaVotazione({ tipo, titolo = "", salva = false, proponente = 
   const approvato = favorevoli >= soglia;
   if (tipo === "sfiducia") {
 
-  const soglia = Math.floor(SEGGI_TOTALI / 2) + 1;
   const percentFav = ((favorevoli / SEGGI_TOTALI) * 100).toFixed(1);
   const percentContr = ((contrari / SEGGI_TOTALI) * 100).toFixed(1);
   const percentAst = ((astenuti / SEGGI_TOTALI) * 100).toFixed(1);
@@ -1492,8 +1758,8 @@ async function simulaVotazione({ tipo, titolo = "", salva = false, proponente = 
     presidenteConsiglio = null;
     coalizioneMaggioranza = [];
 
-    localStorage.removeItem("presidenteConsiglio");
-    localStorage.removeItem("coalizioneMaggioranza");
+    safeRemove(CHIAVI.governo);
+    safeRemove(CHIAVI.maggioranza);
 
     aggiornaPdC();
     aggiornaUI();
@@ -1606,8 +1872,8 @@ ${approvato
     if (!approvato) {
       presidenteConsiglio = null;
       coalizioneMaggioranza = [];
-      localStorage.removeItem("presidenteConsiglio");
-      localStorage.removeItem("coalizioneMaggioranza");
+      safeRemove(CHIAVI.governo);
+      safeRemove(CHIAVI.maggioranza);
       aggiornaPdC();
       aggiornaUI();
       btnLegge.style.display = "none";
@@ -1631,7 +1897,17 @@ function rimuoviDaMaggioranza(nomePartito) {
   // 1. rimuovi il partito
   coalizioneMaggioranza = coalizioneMaggioranza.filter(p => p.nome !== nomePartito);
 
-  localStorage.setItem('coalizioneMaggioranza', JSON.stringify(coalizioneMaggioranza));
+  salvaJSON(CHIAVI.maggioranza, coalizioneMaggioranza);
+
+  // se non resta nessun partito, il governo non ha più una maggioranza e decade
+  if (coalizioneMaggioranza.length === 0 && presidenteConsiglio) {
+    presidenteConsiglio = null;
+    safeRemove(CHIAVI.governo);
+    aggiornaPdC();
+    aggiornaUI();
+    disegnaParlamento();
+    return;
+  }
 
   // 2. rimuovi i ministri di quel partito
   if (presidenteConsiglio && presidenteConsiglio.ministri && coalizioneMaggioranza.length > 0) {
@@ -1643,7 +1919,7 @@ function rimuoviDaMaggioranza(nomePartito) {
         // scegli nuovo partito dalla maggioranza
         const nuovo = coalizioneMaggioranza[Math.floor(Math.random() * coalizioneMaggioranza.length)];
 
-        const nomeMinistro = deputati[Math.floor(Math.random() * deputati.length)];
+        const nomeMinistro = nomeDeputatoCasuale();
 
         return {
           nome: nomeMinistro,
@@ -1655,7 +1931,7 @@ function rimuoviDaMaggioranza(nomePartito) {
       return m;
     });
 
-    localStorage.setItem('presidenteConsiglio', JSON.stringify(presidenteConsiglio));
+    salvaJSON(CHIAVI.governo, presidenteConsiglio);
   }
 
   // 3. aggiornamento grafico
@@ -1665,7 +1941,7 @@ function rimuoviDaMaggioranza(nomePartito) {
   // 4. nuova fiducia
   setTimeout(() => {
     simulaVotazione({ tipo: "fiducia" });
-  }, 500);
+  }, PAUSA_FIDUCIA_MS);
 }
 
 function aggiungiAMaggioranza(nomePartito) {
@@ -1676,10 +1952,31 @@ function aggiungiAMaggioranza(nomePartito) {
   // evita duplicati
   if (coalizioneMaggioranza.some(p => p.nome === nomePartito)) return;
 
-  coalizioneMaggioranza.push(partito);
+  coalizioneMaggioranza.push({ ...partito });
 
-  localStorage.setItem('coalizioneMaggioranza', JSON.stringify(coalizioneMaggioranza));
+  salvaJSON(CHIAVI.maggioranza, coalizioneMaggioranza);
 
   aggiornaUI();
   disegnaParlamento();
 }
+
+
+// =========================================================
+// 11. AVVIO
+// Ordine importante: prima si ripuliscono i dati salvati, poi si disegna l'interfaccia,
+// infine si caricano i nomi (che può richiedere una richiesta di rete).
+// =========================================================
+function avvia() {
+  riconciliaAllAvvio();
+  aggiornaUI();
+  aggiornaPresidente();
+  aggiornaPdC();
+  updateTitle();
+  disegnaParlamento(); // subito: l'emiciclo compare anche se i nomi non sono ancora caricati
+
+  caricaNomi()
+    .then(() => disegnaParlamento()) // ridisegna con i nomi veri
+    .catch(err => avviso('Caricamento nomi fallito', err));
+}
+
+avvia();

@@ -710,6 +710,7 @@ body {
 
 #landingScreen {
   position: fixed;
+  top: 0; right: 0; bottom: 0; left: 0; /* fallback per Safari < 14.1, che non conosce inset */
   inset: 0;
   z-index: 9999;
 
@@ -1032,6 +1033,7 @@ body.landing-active > div:not(#landingScreen) {
 #elezioniScreen {
   display: none;
   position: fixed;
+  top: 0; right: 0; bottom: 0; left: 0; /* fallback per Safari < 14.1 */
   inset: 0;
   z-index: 9998;
   overflow-y: auto;
@@ -1204,4 +1206,34 @@ body.elezioni-active > #elezioniScreen { display: block; }
   .el-riga select { max-width: none; width: 100%; }
   .el-tabella th, .el-tabella td { padding: 6px 5px; }
   .el-tabella-partiti th:nth-child(3), .el-tabella-partiti td:nth-child(3) { display: none; }
+}
+
+
+/* =========================================================
+   Parlamento su telefono: colonne allineate e titolo che non
+   si sovrappone all'emiciclo
+   ========================================================= */
+
+@media (max-width: 768px) {
+  #menu,
+  #azioni {
+    box-sizing: border-box;
+    width: calc(100% - 24px);
+    margin-left: auto;
+    margin-right: auto;
+  }
+
+  #azioni { margin-top: 10px; margin-bottom: 20px; }
+
+  #main { box-sizing: border-box; }
+
+  /* il titolo esce dal posizionamento assoluto: sta sopra l'emiciclo, sotto il pulsante Pausa */
+  #titoloParlamento {
+    position: static;
+    padding: 44px 12px 0;
+    font-size: 20px;
+    line-height: 1.25;
+  }
+
+  #btnPausa { left: 12px; }
 }

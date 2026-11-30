@@ -12,7 +12,8 @@
  *   8. Leggi e archivio
  *   9. Finestre modali
  *  10. Motore di voto
- *  11. Avvio
+ *  11. Tema chiaro / scuro
+ *  12. Avvio
  *
  * Debug: aggiungi ?debug=1 all'indirizzo (o scrivi localStorage.debug = 1)
  * per vedere i log dettagliati; in console usa  parlamentoDebug()  per
@@ -38,7 +39,8 @@ const CHIAVI = {
   deputati: 'deputati',
   legislatura: 'legislatura',
   schermata: 'schermataAttiva',
-  leggi: 'archivioLeggi'
+  leggi: 'archivioLeggi',
+  tema: 'tema'                      // 'chiaro' | 'scuro' (scelta dell'utente)
 };
 
 // Nomi di riserva: servono solo se data/names.json non è raggiungibile
@@ -1962,11 +1964,75 @@ function aggiungiAMaggioranza(nomePartito) {
 
 
 // =========================================================
-// 11. AVVIO
+// 11. TEMA CHIARO / SCURO
+// Il tema è l'attributo data-theme sull'elemento <html> (lo stile è in style.css).
+// La scelta dell'utente viene ricordata; finché non ne fa una, si segue il tema del sistema.
+// =========================================================
+const ICONA_SOLE = '<svg class="tema-icona sole" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4.5" fill="currentColor"/><path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8"/></svg>';
+const ICONA_LUNA = '<svg class="tema-icona luna" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M20.5 14.2A8.5 8.5 0 0 1 9.8 3.5a8.5 8.5 0 1 0 10.7 10.7z"/></svg>';
+
+/** Tema scelto dall'utente, altrimenti quello del sistema operativo. */
+function temaIniziale() {
+  const salvato = safeGet(CHIAVI.tema);
+  if (salvato === 'scuro' || salvato === 'chiaro') return salvato;
+  try {
+    return window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'scuro' : 'chiaro';
+  } catch (e) { return 'chiaro'; }
+}
+
+function temaCorrente() {
+  return document.documentElement.getAttribute('data-theme') === 'dark' ? 'scuro' : 'chiaro';
+}
+
+/** Applica il tema alla pagina e aggiorna il pulsante (accessibilità inclusa). */
+function applicaTema(tema) {
+  const scuro = tema === 'scuro';
+  document.documentElement.setAttribute('data-theme', scuro ? 'dark' : 'light');
+  const btn = document.getElementById('btnTema');
+  if (btn) {
+    btn.setAttribute('aria-pressed', String(scuro));
+    btn.setAttribute('aria-label', scuro ? 'Tema scuro attivo: passa al tema chiaro' : 'Tema chiaro attivo: passa al tema scuro');
+    btn.title = scuro ? 'Passa al tema chiaro' : 'Passa al tema scuro';
+  }
+  log('tema', tema);
+}
+
+function cambiaTema() {
+  const nuovo = temaCorrente() === 'scuro' ? 'chiaro' : 'scuro';
+  applicaTema(nuovo);
+  safeSet(CHIAVI.tema, nuovo);
+}
+
+/** Crea il pulsante mobile sole/luna (sempre visibile, anche nella schermata iniziale e nelle elezioni). */
+function creaPulsanteTema() {
+  if (document.getElementById('btnTema')) return;
+  const btn = document.createElement('button');
+  btn.id = 'btnTema';
+  btn.type = 'button';
+  btn.innerHTML = ICONA_SOLE + ICONA_LUNA + '<span class="tema-pallina"></span>';
+  btn.addEventListener('click', cambiaTema);
+  document.body.appendChild(btn);
+}
+
+function inizializzaTema() {
+  applicaTema(temaIniziale());
+  creaPulsanteTema();
+  applicaTema(temaCorrente()); // aggiorna etichette ora che il pulsante esiste
+  // se l'utente non ha mai scelto, segue i cambi di tema del sistema
+  try {
+    const mq = window.matchMedia('(prefers-color-scheme: dark)');
+    const segui = (e) => { if (!safeGet(CHIAVI.tema)) applicaTema(e.matches ? 'scuro' : 'chiaro'); };
+    if (mq.addEventListener) mq.addEventListener('change', segui);
+  } catch (e) { /* matchMedia non disponibile */ }
+}
+
+// =========================================================
+// 12. AVVIO
 // Ordine importante: prima si ripuliscono i dati salvati, poi si disegna l'interfaccia,
 // infine si caricano i nomi (che può richiedere una richiesta di rete).
 // =========================================================
 function avvia() {
+  inizializzaTema();
   riconciliaAllAvvio();
   aggiornaUI();
   aggiornaPresidente();

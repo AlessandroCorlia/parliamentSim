@@ -1237,3 +1237,293 @@ body.elezioni-active > #elezioniScreen { display: block; }
 
   #btnPausa { left: 12px; }
 }
+
+
+/* =========================================================
+   TEMA SCURO
+   Si attiva con <html data-theme="dark"> (gestito da script.js).
+   Il tema chiaro resta quello di base: qui sopra non cambia nulla.
+   Per ritoccare la palette basta modificare le variabili qui sotto.
+   ========================================================= */
+html[data-theme="dark"] {
+  color-scheme: dark;                 /* barre di scorrimento e controlli nativi scuri */
+  --d-bg: #12151c;
+  --d-bg-2: #181c25;
+  --d-panel: #1e2430;                 /* pannelli, finestre, card */
+  --d-panel-2: #262d3b;               /* riquadri dentro i pannelli */
+  --d-border: #38415a;
+  --d-text: #e6e9ef;
+  --d-text-soft: #aab2c3;
+  --d-accent: #9db8f0;                /* sostituisce il blu #2e4a7d per i testi */
+  --d-input: #141821;
+}
+
+/* --- base --- */
+html[data-theme="dark"] body {
+  background: radial-gradient(circle at center, #1a1f2b, var(--d-bg));
+  color: var(--d-text);
+}
+html[data-theme="dark"] #menu,
+html[data-theme="dark"] #azioni {
+  background: linear-gradient(180deg, #1c212c 0%, #161a23 100%);
+  box-shadow: 0 0 14px rgba(0,0,0,0.5);
+}
+html[data-theme="dark"] #landingScreen,
+html[data-theme="dark"] #elezioniScreen {
+  background: linear-gradient(135deg, var(--d-bg) 0%, #1b212d 100%);
+}
+
+/* --- titoli e testi in blu --- */
+html[data-theme="dark"] h1,
+html[data-theme="dark"] #titoloParlamento,
+html[data-theme="dark"] #presidente,
+html[data-theme="dark"] #pdcDiv,
+html[data-theme="dark"] .edit-box h3,
+html[data-theme="dark"] .edit-box label,
+html[data-theme="dark"] #coalizioneContainer h3,
+html[data-theme="dark"] .partito-coalizione label,
+html[data-theme="dark"] .parlamento-btn h4,
+html[data-theme="dark"] #leggeContainer h3,
+html[data-theme="dark"] .blocco-legislatura h4,
+html[data-theme="dark"] .legge-box h3,
+html[data-theme="dark"] #risultatoBox h3,
+html[data-theme="dark"] #azioni h2,
+html[data-theme="dark"] .azione-blocco h4,
+html[data-theme="dark"] .landing-content h1,
+html[data-theme="dark"] .landing-card h2,
+html[data-theme="dark"] .pausa-box h3,
+html[data-theme="dark"] .pausa-riga strong,
+html[data-theme="dark"] .modal-content h3,
+html[data-theme="dark"] .el-top h1,
+html[data-theme="dark"] .el-titolo,
+html[data-theme="dark"] .el-sottotitolo,
+html[data-theme="dark"] .el-form label,
+html[data-theme="dark"] .el-voto,
+html[data-theme="dark"] .el-opzione strong,
+html[data-theme="dark"] .el-campo,
+html[data-theme="dark"] .el-coalizione-tot,
+html[data-theme="dark"] .el-metrica strong,
+html[data-theme="dark"] .el-tabella th {
+  color: var(--d-accent);
+}
+html[data-theme="dark"] #titoloParlamento { text-shadow: 0 2px 4px rgba(0,0,0,0.6); }
+html[data-theme="dark"] #presidente span,
+html[data-theme="dark"] #pdcDiv span { filter: brightness(1.45); } /* colori di partito scuri restano leggibili */
+
+/* --- testi secondari --- */
+html[data-theme="dark"] .landing-subtitle,
+html[data-theme="dark"] .landing-card p,
+html[data-theme="dark"] .parlamento-btn small,
+html[data-theme="dark"] .legge-item small,
+html[data-theme="dark"] .pausa-riga span,
+html[data-theme="dark"] .el-sotto,
+html[data-theme="dark"] .el-opzione small,
+html[data-theme="dark"] .el-campo small,
+html[data-theme="dark"] .el-metrica span,
+html[data-theme="dark"] .el-vuoto,
+html[data-theme="dark"] .el-dim,
+html[data-theme="dark"] .no-azioni-msg,
+html[data-theme="dark"] p[style*="#555"] {
+  color: var(--d-text-soft) !important;
+}
+html[data-theme="dark"] .el-avviso { color: #f0c26a; }
+html[data-theme="dark"] .el-errore,
+html[data-theme="dark"] .el-requisiti .no { color: #ff8080; }
+html[data-theme="dark"] .el-requisiti .ok { color: #7fd67f; }
+html[data-theme="dark"] #coalTot[style*="1f7a1f"] { color: #7fd67f !important; }
+html[data-theme="dark"] #coalTot[style*="b30000"] { color: #ff8080 !important; }
+
+/* --- superfici chiare -> scure --- */
+html[data-theme="dark"] form,
+html[data-theme="dark"] .edit-box,
+html[data-theme="dark"] #coalizioneContainer,
+html[data-theme="dark"] .legge-box,
+html[data-theme="dark"] #risultatoBox,
+html[data-theme="dark"] .modal-content,
+html[data-theme="dark"] .azione-blocco,
+html[data-theme="dark"] .landing-card,
+html[data-theme="dark"] .el-panel,
+html[data-theme="dark"] .el-opzione,
+html[data-theme="dark"] .el-chip,
+html[data-theme="dark"] .el-passo {
+  background: var(--d-panel);
+  color: var(--d-text);
+}
+html[data-theme="dark"] .edit-box form { background: transparent; }
+html[data-theme="dark"] .partito-box,
+html[data-theme="dark"] .partito-coalizione,
+html[data-theme="dark"] .legge-item,
+html[data-theme="dark"] .pausa-riepilogo,
+html[data-theme="dark"] .el-nota,
+html[data-theme="dark"] .el-riga,
+html[data-theme="dark"] .el-metrica,
+html[data-theme="dark"] .el-coalizione,
+html[data-theme="dark"] .el-opzione.scelta {
+  background: var(--d-panel-2);
+  color: var(--d-text);
+}
+html[data-theme="dark"] .parlamento-btn {
+  background: linear-gradient(135deg, var(--d-panel-2), var(--d-panel));
+  color: var(--d-text);
+}
+html[data-theme="dark"] .el-barra { background: #2f3748; }
+html[data-theme="dark"] .el-passo-n { background: #35405a; color: var(--d-text); }
+html[data-theme="dark"] .el-passo:hover { background: var(--d-panel-2); }
+html[data-theme="dark"] .el-passo.attivo { background: #2e4a7d; color: #fff; }
+html[data-theme="dark"] .el-passo.attivo:hover { background: #2e4a7d; }
+html[data-theme="dark"] .el-passo.attivo .el-passo-n,
+html[data-theme="dark"] .el-passo.fatto .el-passo-n { background: #d1a654; color: #1f345a; }
+html[data-theme="dark"] .el-opzione:hover { border-color: #5d71a0; }
+html[data-theme="dark"] .el-opzione.scelta { border-color: var(--d-accent); }
+
+/* --- bordi --- */
+html[data-theme="dark"] .edit-box,
+html[data-theme="dark"] #coalizioneContainer,
+html[data-theme="dark"] .legge-box,
+html[data-theme="dark"] #risultatoBox,
+html[data-theme="dark"] .pausa-box,
+html[data-theme="dark"] .el-coalizione:not(.incompleta) { border-color: #4a64a0; }
+html[data-theme="dark"] .partito-coalizione,
+html[data-theme="dark"] .el-passo,
+html[data-theme="dark"] .el-chip,
+html[data-theme="dark"] .el-opzione { border-color: var(--d-border); }
+html[data-theme="dark"] .azione-blocco h4,
+html[data-theme="dark"] .blocco-legislatura,
+html[data-theme="dark"] #coalTot { border-color: var(--d-border); }
+html[data-theme="dark"] .el-tabella td { border-bottom-color: var(--d-border); }
+html[data-theme="dark"] .colore-box,
+html[data-theme="dark"] .el-dot { border-color: var(--d-panel-2); box-shadow: 0 0 0 1px #5a6580; }
+
+/* --- campi di input --- */
+html[data-theme="dark"] input,
+html[data-theme="dark"] select,
+html[data-theme="dark"] textarea {
+  background: var(--d-input);
+  color: var(--d-text);
+  border-color: var(--d-border);
+}
+html[data-theme="dark"] input::placeholder { color: #7c869b; }
+html[data-theme="dark"] input:focus,
+html[data-theme="dark"] select:focus { outline: none; border-color: var(--d-accent); box-shadow: 0 0 0 2px rgba(157,184,240,0.25); }
+html[data-theme="dark"] .el-colore { background: var(--d-input); }
+
+/* --- pulsanti secondari (quelli chiari) --- */
+html[data-theme="dark"] #btnPausa,
+html[data-theme="dark"] .el-ghost {
+  background: rgba(30, 36, 48, 0.85);
+  color: var(--d-accent);
+}
+html[data-theme="dark"] #btnPausa:hover,
+html[data-theme="dark"] .el-ghost:hover { background: #2e4a7d; color: #fff; }
+html[data-theme="dark"] #btnHome { background: var(--d-panel-2); color: var(--d-accent); }
+html[data-theme="dark"] #btnHome:hover { background: #313a4d; }
+html[data-theme="dark"] .partito-btns button:last-child,
+html[data-theme="dark"] .el-x { background: #0a0c10; border: 1px solid #3a4152; }
+html[data-theme="dark"] .partito-btns button:last-child:hover,
+html[data-theme="dark"] .el-x:hover { background: #c22; }
+
+/* --- finestre sovrapposte --- */
+html[data-theme="dark"] .modal,
+html[data-theme="dark"] #editFormContainer,
+html[data-theme="dark"] #leggeContainer,
+html[data-theme="dark"] #risultatoLegge { background: rgba(0, 0, 0, 0.65); }
+html[data-theme="dark"] .modal-content,
+html[data-theme="dark"] .edit-box,
+html[data-theme="dark"] .legge-box,
+html[data-theme="dark"] #risultatoBox,
+html[data-theme="dark"] #coalizioneContainer { box-shadow: 0 8px 28px rgba(0,0,0,0.65); }
+html[data-theme="dark"] .landing-card,
+html[data-theme="dark"] .azione-blocco,
+html[data-theme="dark"] .el-panel { box-shadow: 0 5px 18px rgba(0,0,0,0.45); }
+
+/* --- emiciclo: i seggi scuri restano visibili sullo sfondo scuro --- */
+html[data-theme="dark"] #parlamento circle:not([stroke]) {
+  stroke: rgba(255, 255, 255, 0.3);
+  stroke-width: 0.6;
+}
+
+/* --- badge di orientamento --- */
+html[data-theme="dark"] .el-badge-sinistra { background: #4a2020; color: #ffb3b3; }
+html[data-theme="dark"] .el-badge-centro { background: #4a3d18; color: #f0cf7e; }
+html[data-theme="dark"] .el-badge-destra { background: #1d3358; color: #a9c7fb; }
+
+
+/* =========================================================
+   PULSANTE TEMA (sole / luna) - sempre visibile, mobile
+   Creato da script.js (non serve modificare l'HTML)
+   ========================================================= */
+#btnTema {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 10000;               /* sopra schermata iniziale, elezioni e finestre */
+  width: 68px;
+  height: 36px;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  box-sizing: border-box;
+  padding: 0 9px;
+  border-radius: 999px;
+  border: 1.5px solid #d1a654;
+  background: #e9eef8;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.25);
+  cursor: pointer;
+  overflow: hidden;
+  transition: background 0.3s, border-color 0.3s, box-shadow 0.3s;
+  -webkit-tap-highlight-color: transparent;
+}
+#btnTema:hover { transform: none; background: #dde5f4; }
+#btnTema:focus-visible { outline: 3px solid #d1a654; outline-offset: 2px; }
+
+#btnTema .tema-icona {
+  margin: 0;                    /* annulla la regola globale svg { margin-top:20px } */
+  width: 18px;
+  height: 18px;
+  flex: none;
+  position: relative;
+  z-index: 1;                   /* sopra la pallina */
+  color: #8a6a1f;               /* sole */
+  transition: color 0.3s, opacity 0.3s;
+}
+#btnTema .tema-icona.luna { color: #6b7a99; opacity: 0.8; }
+
+/* pallina che scorre sull'icona attiva */
+#btnTema .tema-pallina {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.3);
+  transition: transform 0.3s cubic-bezier(.4, 0, .2, 1), background 0.3s;
+}
+
+html[data-theme="dark"] #btnTema {
+  background: #232a3a;
+  border-color: #d1a654;
+  box-shadow: 0 3px 12px rgba(0, 0, 0, 0.6);
+}
+html[data-theme="dark"] #btnTema:hover { background: #2b3347; }
+html[data-theme="dark"] #btnTema .tema-pallina { transform: translateX(32px); background: #3a4666; }
+html[data-theme="dark"] #btnTema .tema-icona.sole { color: #8a8f9c; opacity: 0.8; }
+html[data-theme="dark"] #btnTema .tema-icona.luna { color: #f3e4b0; opacity: 1; }
+
+@media (max-width: 768px) {
+  #btnTema { right: 12px; bottom: 12px; width: 62px; height: 34px; }
+  #btnTema .tema-icona { width: 18px; height: 18px; }  /* annulla svg { width:90vw } */
+  #btnTema .tema-pallina { width: 24px; height: 24px; }
+  html[data-theme="dark"] #btnTema .tema-pallina { transform: translateX(28px); }
+  /* lo spazio sotto il contenuto evita che il pulsante copra "Avanti" e i pulsanti in fondo */
+  .el-wrap { padding-bottom: 64px; }
+  .landing-content { padding-bottom: 64px; }
+  #azioni { margin-bottom: 56px; }
+}
+
+/* niente animazioni per chi le ha disattivate nel sistema */
+@media (prefers-reduced-motion: reduce) {
+  #btnTema, #btnTema .tema-pallina, #btnTema .tema-icona { transition: none; }
+}
